@@ -1,0 +1,26 @@
+{
+  "name": "numbers-station",
+  "version": "1.0.0",
+  "private": true,
+  "description": "One-time-pad messages whose pages 1Claw burns after one read",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "numbers-station": "src/cli.ts"
+  },
+  "scripts": {
+    "numbers-station": "node --env-file-if-exists=.env src/cli.ts",
+    "build": "tsc --noEmit",
+    "test": "node --test test/numbers-station.test.ts",
+    "smoke": "ONECLAW_SMOKE=1 node --env-file-if-exists=.env --test test/smoke.test.ts"
+  },
+  "dependencies": {
+    "@1claw/sdk": "^0.63.24"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}
