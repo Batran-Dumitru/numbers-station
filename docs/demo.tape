@@ -20,17 +20,17 @@ Type "export PS1='\[\e[1;33m\]build\[\e[0m\] \$ ' && . docs/setup.sh && clear" E
 Wait@20s
 Show
 Type "# 01 goal: a secret message I can post in public. First a pad, each page opens once" Enter
-Type "numbers print summer --from fleet-research --to fleet-deploy --pages 3" Enter
+Type "numbers print bridge --from fleet-research --to fleet-deploy --pages 3" Enter
 Wait@40s
 Type "# 02 agent A writes" Enter
-Type `M=$(agent-a send summer "Meet me at the old bridge at noon"); echo "$M"` Enter
+Type `M=$(agent-a send bridge "Meet me at the old bridge at noon"); echo "$M"` Enter
 Wait@30s
 Sleep 4s
 Type "# 03 agent B has the other half of the page" Enter
-Type `agent-b read summer "$M"` Enter
+Type `agent-b read bridge "$M"` Enter
 Wait@30s
 Sleep 3s
 Type "# 04 the page is gone now, so the numbers are only numbers" Enter
-Type `agent-b read summer "$M"` Enter
+Type `agent-b read bridge "$M"` Enter
 Wait@30s
 Sleep 5s

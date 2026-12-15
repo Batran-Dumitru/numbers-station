@@ -6,9 +6,9 @@ import { book, burn, decrypt, encrypt, parse, print, receive, send } from "../sr
 const page = () => randomBytes(284).toString("base64"), ok = (data: unknown) => ({ data, error: null, meta: { status: 200 } }), fail = (status: number) => ({ data: null, error: { message: "no" }, meta: { status } });
 /** A vault that honours max_access_count like 1Claw does. */
 function vault() {
-  const s = new Map<string, { value: string; left: number }>(), grants: any[] = [];
+  const s = new Map<string, { value: string; left: number }>(), n = new Map<string, number>(), grants: any[] = [];
   return { s, grants, c: {
-    secrets: { list: async (_v: string, p: string) => ok({ secrets: [...s.keys()].filter((k) => k.startsWith(p)).map((path) => ({ path })) }), set: async (_v: string, p: string, value: string, o: any) => (s.set(p, { value, left: o.max_access_count }), ok({})), get: async (_v: string, p: string) => { const x = s.get(p); return !x ? fail(404) : x.left-- > 0 ? ok({ value: x.value }) : fail(410); }, delete: async (_v: string, p: string) => (s.delete(p), ok(null)) },
+    secrets: { list: async (_v: string, p: string) => ok({ secrets: [...s.keys()].filter((k) => k.startsWith(p)).map((path) => ({ path })) }), set: async (_v: string, p: string, value: string, o: any) => (s.set(p, { value, left: o.max_access_count ?? 1 }), n.set(p, (n.get(p) ?? 0) + 1), ok({ version: n.get(p) })), get: async (_v: string, p: string) => { const x = s.get(p); return !x ? fail(404) : x.left-- > 0 ? ok({ value: x.value }) : fail(410); }, delete: async (_v: string, p: string) => (s.delete(p), ok(null)) },
     access: { grantAgent: async (_v: string, agent: string, perms: string[], o: any) => (grants.push({ id: String(grants.length), agent, perms, secret_path_pattern: o.secretPathPattern }), ok({})), listGrants: async () => ok({ policies: [...grants] }), revoke: async (_v: string, id: string) => (grants.splice(grants.findIndex((g) => g.id === id), 1), ok(null)) },
   } as never };
 }
@@ -41,7 +41,12 @@ test("broken input does not cost a page", async () => {
 });
 test("each agent gets its own side of the pad, burn removes everything", async () => {
   const v = vault(); await print(v.c, "V", "b", 1, "S", "R");
-  assert.deepEqual(v.grants.map((g) => [g.agent, g.perms.join(), g.secret_path_pattern]), [["S", "read", "numbers/b/out/*"], ["R", "read", "numbers/b/in/*"]]);
+  assert.deepEqual(v.grants.map((g) => [g.agent, g.perms.join(), g.secret_path_pattern]), [["S", "read", "numbers/b/out/*"], ["S", "write", "numbers/b/claim/*"], ["R", "read", "numbers/b/in/*"]]);
   await assert.rejects(print(v.c, "V", "b", 1, "S", "R"), /already exists/); await assert.rejects(print(v.c, "V", "c", 1, "S", "S"), /two agents/);
-  await burn(v.c, "V", "b"); assert.equal(v.s.size + v.grants.length, 0); assert.throws(() => book("../x"));
+  await burn(v.c, "V", "b"); assert.equal(v.s.size + v.grants.length, 0); await assert.rejects(print(v.c, "V", "b", 1, "S", "R"), /existed before/); assert.equal(v.s.size, 0); assert.throws(() => book("../x"));
+});
+test("two sends at the same instant never share a page, even when both reads would succeed", async () => {
+  const v = vault(); await print(v.c, "V", "b", 6, "S", "R"); for (const x of v.s.values()) x.left = 99;
+  const pages = (await Promise.all([1, 2, 3].map((i) => send(v.c, "V", "b", `m${i}`)))).map((m) => m.page);
+  assert.equal(new Set(pages).size, 3);
 });

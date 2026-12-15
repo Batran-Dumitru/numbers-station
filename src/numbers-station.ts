@@ -17,7 +17,7 @@ export const book = (name: string) => {
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) throw new Error(`book name may use letters, digits, - and _ only, got "${name}"`);
   return `numbers/${name}`;
 };
-const pagePath = (b: string, side: "out" | "in", page: number) => `${book(b)}/${side}/${String(page).padStart(5, "0")}`;
+const pagePath = (b: string, side: "out" | "in" | "claim", page: number) => `${book(b)}/${side}/${String(page).padStart(5, "0")}`;
 
 /**
  * Print a pad. Each page is stored twice, once for the sender and once for the receiver, and each copy can be read one time.
@@ -29,9 +29,12 @@ export async function print(h: Client, vault: string, b: string, pages: number, 
   if (must("check book", await h.secrets.list(vault, `${book(b)}/`)).secrets.length) throw new Error(`book "${b}" already exists`);
   for (let p = 1; p <= pages; p++) {
     const page = randomBytes(MAC_KEY + PAD).toString("base64");
-    await Promise.all((["out", "in"] as const).map(async (side) => must("print page", await h.secrets.set(vault, pagePath(b, side, p), page, { type: "note", max_access_count: 1 } as never))));
+    const made = await Promise.all((["out", "in"] as const).map(async (side) => must("print page", await h.secrets.set(vault, pagePath(b, side, p), page, { type: "note", max_access_count: 1 } as never))));
+    // Version numbers go on after a burn, and `send` needs them to start at 1.
+    if (made.some((m) => m.version !== 1)) { await burn(h, vault, b); throw new Error(`a book called "${b}" existed before. Pick a new name`); }
   }
   must("grant sender", await h.access.grantAgent(vault, sender, ["read"], { secretPathPattern: `${book(b)}/out/*` }));
+  must("grant sender claims", await h.access.grantAgent(vault, sender, ["write"], { secretPathPattern: `${book(b)}/claim/*` }));
   must("grant receiver", await h.access.grantAgent(vault, receiver, ["read"], { secretPathPattern: `${book(b)}/in/*` }));
 }
 export async function burn(h: Client, vault: string, b: string): Promise<void> {
@@ -72,7 +75,12 @@ export function decrypt(page64: string, b: string, page: number, bytes: Buffer):
 /** Takes the first page that still opens, starting at `from`. Returns the message and the page it used. */
 export async function send(a: Client, vault: string, b: string, text: string, from = 1): Promise<{ page: number; message: string }> {
   if (!text || Buffer.byteLength(text) > MAX_TEXT) throw new Error(`a message is 1 to ${MAX_TEXT} bytes`); // before a page is spent
-  for (let page = from; ; page++) {
+  for (let page = from, busy = 0; ; page++) {
+    // The read limit is not enough here: two reads at the same instant can both succeed. Version numbers are never given out twice,
+    // so whoever writes version 1 of the claim owns the page. A 500 means another writer was there at that moment: skip the page.
+    const claim = await a.secrets.set(vault, pagePath(b, "claim", page), "taken", { type: "note" });
+    if ((claim.meta?.status ?? 0) < 500 && must("claim page", claim).version !== 1) continue;
+    if (claim.error) { if (++busy > 20) must("claim page", claim); continue; }
     const r = await a.secrets.get(vault, pagePath(b, "out", page));
     if (r.meta?.status === 410) continue; // used before
     if (r.meta?.status === 404) throw new Error("the pad is used up. Print a new book");
